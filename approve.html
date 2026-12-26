@@ -1,0 +1,52 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VPERP Testnet Agent Approval</title>
+<style>body{font-family:sans-serif;background:#17121f;color:#fff;padding:20px}button{display:block;width:100%;padding:16px;margin:12px 0;border:0;border-radius:12px;background:#cdbcf5;font-size:17px;font-weight:700}pre{white-space:pre-wrap;word-break:break-all;background:#241b33;padding:12px;border-radius:12px}</style></head>
+<body><h2>VPERP Testnet — OG2BIT Agent</h2>
+<p>Master wallet must be 0xe9bB63F0829D0A47b403dc306770F945Df0CDF88. Agent (trade-only, cannot withdraw): 0xc004594775Df279bf5fe22f8831E80E3518fDDBa</p>
+<button id="connect">1. Connect Wallet</button>
+<button id="transfer">2. Transfer 1,000 Spot → Perps</button>
+<button id="approve">3. Approve Trade-Only Agent</button>
+<pre id="log">Open this page inside your wallet browser.</pre>
+<script>
+const AGENT='0xc004594775Df279bf5fe22f8831E80E3518fDDBa';
+const MASTER='0xe9bB63F0829D0A47b403dc306770F945Df0CDF88';
+const log=m=>document.getElementById('log').textContent+= '\n'+m;
+let account, chainId;
+const allowed=[1,10,56,137,250,324,999,1337,5000,8453,31337,42161,43114,59144,84532,421614,534352,11155111,20261028];
+async function connect(){
+ if(!window.ethereum){log('No wallet found. Open in Bitget/MetaMask browser.');return;}
+ const a=await ethereum.request({method:'eth_requestAccounts'}); account=a[0];
+ chainId=parseInt(await ethereum.request({method:'eth_chainId'}),16);
+ log('Connected: '+account+' chain '+chainId);
+ if(account.toLowerCase()!==MASTER.toLowerCase()) log('WARNING: wrong wallet! Switch to '+MASTER);
+ if(!allowed.includes(chainId)){
+   try{await ethereum.request({method:'wallet_switchEthereumChain',params:[{chainId:'0xa4b1'}]});chainId=42161;log('Switched to Arbitrum One for signing.');}
+   catch(e){log('Chain switch failed: '+e.message);}
+ }
+}
+async function signAndSend(action, primaryType, fields, message){
+ if(!account) await connect();
+ const nonce=action.nonce;
+ const typed={types:{EIP712Domain:[{name:'name',type:'string'},{name:'version',type:'string'},{name:'chainId',type:'uint256'}],[primaryType]:fields},
+ primaryType, domain:{name:'vperp',version:'1',chainId}, message};
+ log('Signing '+action.type+' ...');
+ const sig=await ethereum.request({method:'eth_signTypedData_v4',params:[account,JSON.stringify(typed)]});
+ const r=sig.slice(0,66), s='0x'+sig.slice(66,130); let v=parseInt(sig.slice(130,132),16); if(v<27)v+=27;
+ const res=await fetch('https://api.vperp-testnet.io/exchange',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({action,nonce,signature:{r,s,v}})});
+ log(action.type+' response '+res.status+': '+(await res.text()));
+}
+document.getElementById('connect').onclick=()=>connect().catch(e=>log(e.message));
+document.getElementById('transfer').onclick=async()=>{
+ const nonce=Date.now();
+ const action={type:'usdClassTransfer',vperpChain:'VPerpTestnet',signatureChainId:'0x'+chainId.toString(16),amount:'1000',toPerp:true,nonce};
+ const fields=[{name:'vperpChain',type:'string'},{name:'amount',type:'string'},{name:'toPerp',type:'bool'},{name:'nonce',type:'uint64'}];
+ await signAndSend(action,'VPerpTransaction:UsdClassTransfer',fields,{vperpChain:'VPerpTestnet',amount:'1000',toPerp:true,nonce});
+};
+document.getElementById('approve').onclick=async()=>{
+ const nonce=Date.now();
+ const scope=JSON.stringify({permissions:'trade',allowedMarkets:[0,1,2,4],allowMaster:true,maxLeverageCap:5});
+ const action={type:'approveAgentScoped',vperpChain:'VPerpTestnet',signatureChainId:'0x'+chainId.toString(16),agentAddress:AGENT,agentName:'og2bit-testnet',scope,nonce};
+ const fields=[{name:'vperpChain',type:'string'},{name:'agentAddress',type:'address'},{name:'agentName',type:'string'},{name:'scope',type:'string'},{name:'nonce',type:'uint64'}];
+ await signAndSend(action,'VPerpTransaction:ApproveAgentScoped',fields,{vperpChain:'VPerpTestnet',agentAddress:AGENT,agentName:'og2bit-testnet',scope,nonce});
+};
+</script></body></html>
